@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>YapFast Deck settings</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+  body { margin: 12px; color: #eee; background: transparent; font-size: 13px; }
+  label { display: block; margin: 10px 0 4px; font-size: 12px; opacity: .9; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px;
+          border: 1px solid #444; background: #1c1c1c; color: #fff; font-family: monospace; }
+  input[type=number] { font-family: system-ui, sans-serif; }
+  .hint { font-size: 11px; opacity: .65; margin-top: 3px; line-height: 1.4; }
+  h3 { margin: 0 0 4px; font-size: 13px; }
+  p.sub { margin: 0 0 8px; font-size: 11px; opacity: .7; }
+  code { font-size: 11px; }
+</style>
+<script>
+let ws = null, uuid = null, actionInfo = null;
+let timer = null;
+
+function defaults() {
+  return { host: "127.0.0.1", port: 17843, token: "", poll_ms: 2000 };
+}
+function currentSettings() {
+  try {
+    const s = (actionInfo && actionInfo.payload && actionInfo.payload.settings) || {};
+    const d = defaults();
+    return {
+      host: (s.host ?? d.host).toString(),
+      port: Number(s.port ?? d.port) || d.port,
+      token: (s.token ?? d.token).toString(),
+      poll_ms: Number(s.poll_ms ?? d.poll_ms) || d.poll_ms,
+    };
+  } catch { return defaults(); }
+}
+function fillFields(s) {
+  document.getElementById("host").value = s.host;
+  document.getElementById("port").value = s.port;
+  document.getElementById("token").value = s.token;
+  document.getElementById("poll_ms").value = s.poll_ms;
+}
+function push() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !actionInfo) return;
+  const payload = {
+    host: document.getElementById("host").value.trim() || "127.0.0.1",
+    port: Math.min(65535, Math.max(1, Number(document.getElementById("port").value) || 17843)),
+    token: document.getElementById("token").value.trim(),
+    poll_ms: Math.min(10000, Math.max(500, Number(document.getElementById("poll_ms").value) || 2000)),
+  };
+  actionInfo.payload.settings = Object.assign({}, actionInfo.payload.settings, payload);
+  ws.send(JSON.stringify({ event: "setSettings", context: actionInfo.context, payload }));
+}
+function schedulePush() {
+  clearTimeout(timer);
+  timer = setTimeout(push, 300);
+}
+function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  uuid = inUUID;
+  try { actionInfo = JSON.parse(inActionInfo); } catch { actionInfo = { context: inUUID, payload: { settings: {} } }; }
+  fillFields(currentSettings());
+  ws = new WebSocket("ws://127.0.0.1:" + inPort);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ event: inRegisterEvent, uuid: inUUID }));
+    ws.send(JSON.stringify({ event: "getSettings", context: actionInfo.context }));
+  };
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+    if (msg.event === "didReceiveSettings" && msg.payload && msg.payload.settings) {
+      actionInfo.payload.settings = msg.payload.settings;
+      if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+      fillFields(currentSettings());
+    }
+  };
+}
+</script>
+</head>
+<body>
+  <h3>YapFast Deck</h3>
+  <p class="sub">Talks to the YapFast <code>Deck Bridge</code> companion on loopback. Paste the token from the plugin row (Copy token).</p>
+
+  <label for="host">Bridge host</label>
+  <input id="host" oninput="schedulePush()" placeholder="127.0.0.1" autocomplete="off" spellcheck="false" />
+  <div class="hint">Almost always <code>127.0.0.1</code>. The endpoint never leaves this computer.</div>
+
+  <label for="port">Bridge port</label>
+  <input id="port" type="number" min="1" max="65535" oninput="schedulePush()" />
+  <div class="hint">Must match <code>listen-port</code> in <code>yapfast-plugin.json</code> (default 17843).</div>
+
+  <label for="token">Bearer token</label>
+  <input id="token" oninput="schedulePush()" placeholder="paste from YapFast → Plugins → Deck Bridge → Copy token" autocomplete="off" spellcheck="false" />
+  <div class="hint">Wrong token → keys flash ⚠ (401). Revoke any time on the YapFast plugin row.</div>
+
+  <label for="poll_ms">Poll interval, ms (500–10000)</label>
+  <input id="poll_ms" type="number" min="500" max="10000" oninput="schedulePush()" />
+  <div class="hint">How often keys re-read <code>GET /state</code>. Default 2000.</div>
+</body>
+</html>

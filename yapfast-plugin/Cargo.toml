@@ -1,0 +1,23 @@
+[package]
+name = "yapfast-deck-bridge"
+version = "0.2.18"
+edition = "2021"
+description = "YapFast companion exposing mute/deafen to OpenDeck over loopback"
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Resolves from crates.io once feat/plugins is merged; until then build.sh
+# clones pdk/rust from the branch into ../pdk/rust and this path wins.
+yapfast-pdk = { version = "0.1", path = "../pdk/rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "z"
+lto = true
+
+[workspace]

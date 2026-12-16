@@ -1,0 +1,107 @@
+{
+  "Name": "YapFast Deck",
+  "Author": "yapfast-deck",
+  "Version": "0.2.4",
+  "Icon": "icon",
+  "Category": "YapFast",
+  "CategoryIcon": "icon",
+  "Description": "Toggle YapFast voice mute and deafen from your Stream Deck via the Deck Bridge companion (loopback HTTP + token).",
+  "CodePathLin": "oyapfast-x86_64-unknown-linux-gnu",
+  "CodePaths": {
+    "x86_64-unknown-linux-gnu": "oyapfast-x86_64-unknown-linux-gnu"
+  },
+  "OS": [{ "Platform": "linux" }],
+  "PropertyInspectorPath": "pi/settings.html",
+  "Actions": [
+    {
+      "Name": "YapFast: Toggle Mute",
+      "UUID": "com.yapfast.deck.mute",
+      "Tooltip": "Toggle YapFast microphone mute (Deck Bridge POST /mute)",
+      "Icon": "actions/mute",
+      "Controllers": ["Keypad", "Encoder"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi/settings.html",
+      "States": [
+        {
+          "Image": "actions/mute",
+          "Title": "Mic on",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "actions/mute-off",
+          "Title": "Muted",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ]
+    },
+    {
+      "Name": "YapFast: Toggle Deafen",
+      "UUID": "com.yapfast.deck.deafen",
+      "Tooltip": "Toggle YapFast deafen (Deck Bridge POST /deafen)",
+      "Icon": "actions/deafen",
+      "Controllers": ["Keypad", "Encoder"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi/settings.html",
+      "States": [
+        {
+          "Image": "actions/deafen",
+          "Title": "Sound on",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        },
+        {
+          "Image": "actions/deafen-off",
+          "Title": "Deafened",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ]
+    },
+    {
+      "Name": "YapFast: Open Server",
+      "UUID": "com.yapfast.deck.open",
+      "Tooltip": "Open a Discord server/channel in YapFast (Deck Bridge POST /open)",
+      "Icon": "actions/open",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi/deck-open.html",
+      "States": [
+        {
+          "Image": "actions/open",
+          "Title": "Open",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ]
+    },
+    {
+      "Name": "YapFast: Open DM",
+      "UUID": "com.yapfast.deck.open_dm",
+      "Tooltip": "Open a Discord DM / group DM in YapFast (Deck Bridge POST /open)",
+      "Icon": "actions/dm",
+      "Controllers": ["Keypad"],
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pi/deck-dm.html",
+      "States": [
+        {
+          "Image": "actions/dm",
+          "Title": "DM",
+          "ShowTitle": true,
+          "TitleAlignment": "bottom",
+          "FontSize": 12
+        }
+      ]
+    }
+  ]
+}

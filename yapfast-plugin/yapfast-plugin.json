@@ -1,0 +1,86 @@
+{
+  "api": 1,
+  "id": "com.yapfast.deck-bridge",
+  "name": "Deck Bridge",
+  "version": "0.2.18",
+  "description": "Exposes YapFast mute/deafen and server opening to OpenDeck over loopback (GET /state, POST /mute, POST /deafen, GET /servers, POST /open). No token, no Discord traffic, no filesystem.",
+  "authors": ["yapfast-deck"],
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/yapfast/yapfast",
+  "source": "https://github.com/blockgameentity/yapfast/tree/feat/plugins",
+  "min_yapfast": "0.5.0",
+  "wasm": "plugin.wasm",
+  "limits": { "memory_pages": 128, "storage_bytes": 262144 },
+  "activation": { "on": ["startup", "command", "event:voice_state", "event:room_selected"] },
+  "permissions": {
+    "capabilities": ["voice.read", "voice.control", "net.listen", "keybinds", "servers.read", "storage", "people.read"],
+    "listen-port": 17843
+  },
+  "commands": [
+    {
+      "name": "deck-state",
+      "description": "Show this account's voice mute/deafen state (for testing without a Stream Deck)"
+    },
+    {
+      "name": "deck-mute",
+      "description": "Toggle this account's microphone mute, as the Mute button does"
+    },
+    {
+      "name": "deck-deafen",
+      "description": "Toggle this account's deafen, as the Deafen button does"
+    },
+    {
+      "name": "deck-open",
+      "description": "Open a conversation by its room id (discord:<server>:<channel>), as a sidebar click does",
+      "options": [
+        { "name": "room", "type": "string", "required": true, "description": "Room id, such as discord:123:456" }
+      ]
+    },
+    {
+      "name": "deck-forget-avatars",
+      "description": "Forget cached DM avatars so they re-resolve on next visit (fixes a wrong picture)",
+      "options": [
+        { "name": "room", "type": "string", "required": false, "description": "Full room id, such as discord:@me:123; leave empty to forget all" }
+      ]
+    },
+    {
+      "name": "deck-avatar-refresh",
+      "description": "Immediately re-resolve a DM's avatar (fixes a wrong picture without reopening the DM)",
+      "options": [
+        { "name": "room", "type": "string", "required": false, "description": "Full room id, such as discord:@me:123; defaults to the open conversation" }
+      ]
+    }
+  ],
+  "keybinds": [
+    { "action": "toggle_mute", "label": "Deck: toggle mute" },
+    { "action": "toggle_deafen", "label": "Deck: toggle deafen" },
+    { "action": "open_pending", "label": "Deck: open pending server (Stream Deck)", "default": "Ctrl+Alt+Y" }
+  ],
+  "menus": [
+    {
+      "target": "user",
+      "icon": "image",
+      "label": "Refresh DM avatar",
+      "action": "refresh_avatar"
+    },
+    {
+      "target": "user_profile",
+      "icon": "image",
+      "label": "Refresh DM avatar",
+      "action": "refresh_avatar"
+    },
+    {
+      "target": "group_dm",
+      "icon": "image",
+      "label": "Refresh DM avatar",
+      "action": "refresh_avatar"
+    },
+    {
+      "target": "channel",
+      "icon": "image",
+      "label": "Refresh DM avatar",
+      "action": "refresh_avatar",
+      "when": { "dm": true }
+    }
+  ]
+}

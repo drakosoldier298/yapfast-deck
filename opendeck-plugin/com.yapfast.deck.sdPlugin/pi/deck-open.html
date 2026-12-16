@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>YapFast Deck — Open Server</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+  body { margin: 12px; color: #eee; background: transparent; font-size: 13px; }
+  label { display: block; margin: 10px 0 4px; font-size: 12px; opacity: .9; }
+  input, select, button { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px;
+          border: 1px solid #444; background: #1c1c1c; color: #fff; font-family: monospace; font-size: 12px; }
+  select { font-family: system-ui, sans-serif; }
+  button { margin-top: 6px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .hint { font-size: 11px; opacity: .65; margin-top: 3px; line-height: 1.4; }
+  h3 { margin: 0 0 4px; font-size: 13px; }
+  p.sub { margin: 0 0 8px; font-size: 11px; opacity: .7; }
+  #status { font-size: 11px; margin-top: 6px; min-height: 14px; opacity: .8; }
+  .row { display: flex; gap: 6px; }
+  .row button { flex: 1; }
+</style>
+<script>
+let ws = null, uuid = null, actionInfo = null;
+let timer = null;
+let serverList = [];
+
+function defaults() {
+  return { host: "127.0.0.1", port: 17843, token: "", server_id: "", server_name: "", server_icon: "", room: "" };
+}
+function currentSettings() {
+  try {
+    const s = (actionInfo && actionInfo.payload && actionInfo.payload.settings) || {};
+    const d = defaults();
+    return {
+      host: (s.host ?? d.host).toString(),
+      port: Number(s.port ?? d.port) || d.port,
+      token: (s.token ?? d.token).toString(),
+      server_id: (s.server_id ?? d.server_id).toString(),
+      server_name: (s.server_name ?? d.server_name).toString(),
+      server_icon: (s.server_icon ?? d.server_icon).toString(),
+      room: (s.room ?? d.room).toString(),
+    };
+  } catch { return defaults(); }
+}
+function fillFields(s) {
+  document.getElementById("host").value = s.host;
+  document.getElementById("port").value = s.port;
+  document.getElementById("token").value = s.token;
+  document.getElementById("room").value = s.room;
+  document.getElementById("server_icon").value = s.server_icon;
+  const opt = document.querySelector(`#server option[value="${CSS.escape(s.server_id)}"]`);
+  if (opt) document.getElementById("server").value = s.server_id;
+  updateRoomHint();
+}
+function push() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !actionInfo) return;
+  const serverSel = document.getElementById("server");
+  const payload = {
+    host: document.getElementById("host").value.trim() || "127.0.0.1",
+    port: Math.min(65535, Math.max(1, Number(document.getElementById("port").value) || 17843)),
+    token: document.getElementById("token").value.trim(),
+    server_id: serverSel.value,
+    server_name: serverSel.selectedIndex > 0 ? serverSel.options[serverSel.selectedIndex].text : "",
+    server_icon: document.getElementById("server_icon").value,
+    room: document.getElementById("room").value.trim(),
+  };
+  actionInfo.payload.settings = Object.assign({}, actionInfo.payload.settings, payload);
+  ws.send(JSON.stringify({ event: "setSettings", context: actionInfo.context, payload }));
+}
+function schedulePush() {
+  clearTimeout(timer);
+  timer = setTimeout(push, 300);
+}
+function bridgeBase() {
+  const h = document.getElementById("host").value.trim() || "127.0.0.1";
+  const p = Number(document.getElementById("port").value) || 17843;
+  return `http://${h}:${p}`;
+}
+function authHeaders() {
+  return { "Authorization": "Bearer " + document.getElementById("token").value.trim() };
+}
+function setStatus(t) { document.getElementById("status").textContent = t; }
+
+function setStatus(t, isErr) {
+  const el = document.getElementById("status");
+  el.textContent = t;
+  el.style.color = isErr ? "#ff7b72" : "";
+}
+function summarize(v, depth) {
+  if (depth > 3) return "…";
+  if (v === null) return null;
+  if (Array.isArray(v)) {
+    if (v.length === 0) return [];
+    const first = v.slice(0, 2).map((x) => summarize(x, depth + 1));
+    return v.length > 2 ? [`${v.length} items`, ...first] : first;
+  }
+  if (typeof v === "object") {
+    const o = {};
+    for (const [k, val] of Object.entries(v)) o[k] = summarize(val, depth + 1);
+    return o;
+  }
+  if (typeof v === "string" && v.length > 80) return v.slice(0, 80) + `…(${v.length} chars)`;
+  return v;
+}
+function setDebug(label, obj) {
+  try {
+    document.getElementById("debug").textContent =
+      `## ${label} @ ${new Date().toLocaleTimeString()}\n` +
+      JSON.stringify(summarize(obj, 0), null, 1).slice(0, 4000);
+  } catch { /* never break the picker over debug output */ }
+}
+async function copyDebug() {
+  const t = document.getElementById("debug").textContent || "(empty — press Test connection first)";
+  try { await navigator.clipboard.writeText(t); setStatus("Debug info copied — paste it in chat."); }
+  catch {
+    const r = document.createRange();
+    r.selectNodeContents(document.getElementById("debug"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    setStatus("Debug info selected — press Ctrl+C to copy.");
+  }
+}
+function setBusy(b) {
+  for (const id of ["loadServers", "loadChannels", "testConn"]) {
+    document.getElementById(id).disabled = b;
+  }
+}
+function needToken() {
+  if (!document.getElementById("token").value.trim()) {
+    setStatus("Paste the bearer token first (YapFast → Plugins → Deck Bridge → Copy token).", true);
+    return false;
+  }
+  return true;
+}
+
+async function testConn() {
+  setBusy(true);
+  setStatus("Testing…");
+  try {
+    const r = await fetch(bridgeBase() + "/health", { headers: authHeaders() });
+    if (r.status === 401) { setStatus("Bridge answered 401: wrong token — Copy token again in YapFast.", true); return; }
+    if (!r.ok) { setStatus(`Bridge answered HTTP ${r.status}: is Deck Bridge v0.2.0+ installed? (${await bodyText(r)})`, true); return; }
+    const h = await r.json();
+    setDebug("health", h);
+    setStatus(`Bridge is up (v${h.version || "?"}). Now Load servers.`);
+  } catch (e) { setStatus("Could not reach " + bridgeBase() + ": " + e + ". Is YapFast running with Deck Bridge enabled (and Allow powerful plugins on)?", true); }
+  finally { setBusy(false); }
+}
+
+async function bodyText(r) {
+  try {
+    const b = await r.json();
+    return (b && (b.error || b.message)) || JSON.stringify(b);
+  } catch { return "no detail"; }
+}
+
+async function loadServers() {
+  if (!needToken()) return;
+  setBusy(true);
+  setStatus("Loading servers…");
+  try {
+    const r = await fetch(bridgeBase() + "/servers", { headers: authHeaders() });
+    if (r.status === 401) { setStatus("401: wrong token — Copy token again in YapFast.", true); return; }
+    if (!r.ok) { setStatus(`Bridge error: HTTP ${r.status}: ${await bodyText(r)}`, true); return; }
+    const servers = await r.json();
+    setDebug("servers", servers);
+    serverList = Array.isArray(servers) ? servers : [];
+    if (!Array.isArray(servers) || servers.length === 0) {
+      setStatus("Bridge answered but listed no servers. Is the YapFast account signed in?", true);
+      return;
+    }
+    const sel = document.getElementById("server");
+    sel.innerHTML = "";
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = "— choose a server —";
+    sel.appendChild(none);
+    for (const s of servers) {
+      const o = document.createElement("option");
+      o.value = s.id;
+      o.textContent = s.name + (s.unread ? ` (${s.unread} unread)` : "");
+      sel.appendChild(o);
+    }
+    const cur = currentSettings();
+    if (cur.server_id) sel.value = cur.server_id;
+    setStatus(`Found ${servers.length} server(s). Pick one, then Load channels.`);
+    schedulePush();
+  } catch (e) { setStatus("Could not reach " + bridgeBase() + ": " + e + ". Is YapFast running with Deck Bridge enabled?", true); }
+  finally { setBusy(false); }
+}
+
+async function loadChannels() {
+  if (!needToken()) return;
+  const server = document.getElementById("server").value;
+  if (!server) { setStatus("Pick a server first.", true); return; }
+  setBusy(true);
+  setStatus("Loading channels…");
+  try {
+    const r = await fetch(bridgeBase() + "/channels?server=" + encodeURIComponent(server), { headers: authHeaders() });
+    if (r.status === 401) { setStatus("401: wrong token — Copy token again in YapFast.", true); return; }
+    if (!r.ok) { setStatus(`Bridge error: HTTP ${r.status}: ${await bodyText(r)}`, true); return; }
+    const data = await r.json();
+    setDebug("channels?server=" + server, data);
+    const list = data.channels || (data.rooms || []).map((id) => ({ id, name: null }));
+    const sel = document.getElementById("channel");
+    sel.innerHTML = "";
+    if (data.remembered && !list.some((c) => c.id === data.remembered)) {
+      const o = document.createElement("option");
+      o.value = data.remembered;
+      o.textContent = `Last opened: ${data.remembered}`;
+      sel.appendChild(o);
+    }
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = "— remembered channel (open one in YapFast first) —";
+    sel.appendChild(none);
+    for (const c of list) {
+      const o = document.createElement("option");
+      o.value = c.id;
+      o.textContent = c.name ? `${c.name} (${c.id})` : c.id;
+      sel.appendChild(o);
+    }
+    const cur = currentSettings();
+    if (cur.room) {
+      document.getElementById("room").value = cur.room;
+      sel.value = cur.room;
+    }
+    setStatus(list.length || data.remembered
+      ? `${list.length} channel(s). Pick one or paste a room id below.${data.remembered && !list.length ? " (Server-only open will use your last-opened channel.)" : ""}`
+      : `No channels listed (bridge sidebar: ${data.sidebar_status || "n/a"}). Open one of this server's channels once in YapFast, wait a moment, then Load channels again — or paste a room id below.`, true);
+  } catch (e) { setStatus("Could not reach " + bridgeBase() + ": " + e, true); }
+  finally { setBusy(false); }
+}
+
+function onServerChange() {
+  document.getElementById("room").value = "";
+  document.getElementById("channel").innerHTML = "";
+  const found = serverList.find((s) => s.id === document.getElementById("server").value);
+  document.getElementById("server_icon").value = (found && found.icon) || "";
+  updateRoomHint();
+  schedulePush();
+}
+function onChannelChange() {
+  const v = document.getElementById("channel").value;
+  if (v) document.getElementById("room").value = v;
+  updateRoomHint();
+  schedulePush();
+}
+function updateRoomHint() {
+  const room = document.getElementById("room").value.trim();
+  const server = document.getElementById("server").value;
+  document.getElementById("roomhint").textContent = room
+    ? "Opens: " + room
+    : (server ? "Opens the server's last-opened channel (open one there once first)." : "Pick a server above first.");
+}
+
+function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  uuid = inUUID;
+  try { actionInfo = JSON.parse(inActionInfo); } catch { actionInfo = { context: inUUID, payload: { settings: {} } }; }
+  fillFields(currentSettings());
+  ws = new WebSocket("ws://127.0.0.1:" + inPort);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ event: inRegisterEvent, uuid: inUUID }));
+    ws.send(JSON.stringify({ event: "getSettings", context: actionInfo.context }));
+  };
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+    if (msg.event === "didReceiveSettings" && msg.payload && msg.payload.settings) {
+      actionInfo.payload.settings = msg.payload.settings;
+      if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT")) return;
+      fillFields(currentSettings());
+    }
+  };
+}
+</script>
+</head>
+<body>
+  <h3>YapFast: Open Server</h3>
+  <p class="sub">Jumps YapFast to a Discord server/channel. Needs the companion's <code>open_pending</code> keybind (<code>Ctrl+Alt+Y</code>) left bound in YapFast → Settings → Keybinds.</p>
+
+  <label for="host">Bridge host</label>
+  <input id="host" oninput="schedulePush()" placeholder="127.0.0.1" autocomplete="off" spellcheck="false" />
+  <label for="port">Bridge port</label>
+  <input id="port" type="number" min="1" max="65535" oninput="schedulePush()" />
+  <label for="token">Bearer token</label>
+  <input id="token" oninput="schedulePush()" placeholder="paste from YapFast → Plugins → Deck Bridge → Copy token" autocomplete="off" spellcheck="false" />
+
+  <div class="row">
+    <button id="testConn" onclick="testConn()">Test connection</button>
+    <button id="loadServers" onclick="loadServers()">Load servers</button>
+    <button id="loadChannels" onclick="loadChannels()">Load channels</button>
+  </div>
+  <label for="server">Server</label>
+  <select id="server" onchange="onServerChange()"><option value="">— press Load servers —</option></select>
+  <input type="hidden" id="server_icon" />
+  <label for="channel">Channel</label>
+  <select id="channel" onchange="onChannelChange()"><option value="">— press Load channels —</option></select>
+  <label for="room">Room id (manual override)</label>
+  <input id="room" oninput="schedulePush(); updateRoomHint()" placeholder="discord:123:456" autocomplete="off" spellcheck="false" />
+  <div class="hint" id="roomhint">Pick a server above first.</div>
+  <div id="status"></div>
+  <details>
+    <summary>Debug: what the bridge returned (paste this if channels look wrong)</summary>
+    <pre id="debug" style="white-space: pre-wrap; font-size: 10px; opacity: .8; max-height: 220px; overflow: auto; border: 1px solid #444; border-radius: 6px; padding: 6px;">(empty — press Test connection first)</pre>
+    <button id="copyDebug" onclick="copyDebug()">Copy debug info</button>
+  </details>
+  <div class="hint">On Wayland the keypress is sent via <code>wtype</code>/<code>ydotool</code>; on X11 via <code>xdotool</code>. If none is installed the key flashes “Press Ctrl+Alt+Y” — press it once in YapFast.</div>
+</body>
+</html>
