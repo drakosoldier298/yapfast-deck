@@ -5,7 +5,8 @@ on Linux.
 
 Two halves, one bridge:
 
-- `yapfast-plugin/` — tiny YapFast WASM companion (`com.yapfast.deck-bridge`).
+- `yapfast-plugin/` — tiny YapFast QuickJS companion (`com.yapfast.deck-bridge`,
+  API 2; the old Rust/WASM build is archived in `yapfast-plugin/legacy-wasm/`).
   Holds `voice.read` + `voice.control` and exposes them on loopback via the
   powerful tier's `net.listen` (`GET /state`, `POST /mute`, `POST /deafen`).
   YapFast keeps the Discord token, rate limiter and your server permissions —
@@ -27,14 +28,14 @@ git clone https://github.com/drakosoldier298/yapfast-deck.git
 cd yapfast-deck
 ```
 
-Prebuilt binaries are committed (`yapfast-plugin/plugin.wasm` and the OpenDeck
-binary inside the `.sdPlugin` bundle), so rebuilding is optional — `./update.sh`
-rebuilds both halves when you change code.
+Prebuilt binaries are committed (the OpenDeck binary inside the `.sdPlugin`
+bundle; the companion is plain `plugin.js`, nothing to compile), so rebuilding
+is optional — `./update.sh` rebuilds the OpenDeck half when you change code.
 
-1. YapFast side (needs the `feat/plugins` branch build with `plugins` feature):
+1. YapFast side (needs an API 2 / QuickJS build, e.g. a current 0.6 nightly):
    ```sh
    cd yapfast-plugin
-   ./build.sh   # needs wasm32-unknown-unknown + wasm-opt (optional)
+   ./build.sh   # syntax + manifest check only
    ```
    In YapFast: Plugins → Add → from folder → pick `yapfast-plugin/`.
    Turn on **Allow powerful plugins** (Settings → Plugins → Advanced),
@@ -139,9 +140,9 @@ in the composer opens immediately (typing *is* a gesture) — handy for testing.
 
 ```
 yapfast-plugin/
-  yapfast-plugin.json   manifest (api 1, voice.read/control + net.listen + servers.read + keybinds)
-  Cargo.toml            depends on yapfast-pdk from feat/plugins
-  src/lib.rs            net.listen loop + voice.set + /open + /deck-* commands
+  yapfast-plugin.json   manifest (api 2, voice.read/control + net.listen + servers.read + keybinds)
+  plugin.js             net.listen loop + voice.set + /open + /deck-* commands (QuickJS, no build)
+  legacy-wasm/          the old API 1 Rust companion (src/lib.rs), kept for reference
 opendeck-plugin/
   Cargo.toml            openaction 2.8, tokio, reqwest, serde
   src/main.rs           ToggleMute / ToggleDeafen + 2s poll loop + OpenServer

@@ -61,20 +61,14 @@ else
 fi
 
 # --- 2. YapFast companion -----------------------------------------------------
-step "Building YapFast companion (plugin.wasm)"
-rustup target add wasm32-unknown-unknown >/dev/null
+step "Checking YapFast companion (QuickJS plugin.js — nothing to compile)"
 (
   cd "$ROOT/yapfast-plugin"
-  cargo build --release --target wasm32-unknown-unknown
-  cp target/wasm32-unknown-unknown/release/yapfast_deck_bridge.wasm plugin.wasm
-  if command -v wasm-opt >/dev/null 2>&1; then
-    wasm-opt -Oz plugin.wasm -o plugin.wasm
-    echo "wasm-opt -Oz applied."
-  fi
+  node --check plugin.js
 )
-python3 -c "import json; json.load(open('$ROOT/yapfast-plugin/yapfast-plugin.json')); print('manifest JSON OK')"
-ls -lh "$ROOT/yapfast-plugin/plugin.wasm"
-echo "YapFast picks the new plugin.wasm up on save (folder install). Recheck the Deck Bridge row for faults / new consent."
+python3 -c "import json; d=json.load(open('$ROOT/yapfast-plugin/yapfast-plugin.json')); assert d['api']==2; print('manifest JSON OK, version', d['version'])"
+ls -lh "$ROOT/yapfast-plugin/plugin.js"
+echo "YapFast picks plugin.js up on save (folder install). Recheck the Deck Bridge row for faults / new consent."
 
 # --- 3. OpenDeck plugin --------------------------------------------------------
 step "Building OpenDeck plugin"
